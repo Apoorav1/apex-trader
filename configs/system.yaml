@@ -1,0 +1,111 @@
+# APEX System Configuration
+# Override any value via environment variable: APEX__PORTFOLIO__MAX_POSITIONS=25
+
+system:
+  name: "APEX"
+  version: "1.0.0"
+  environment: "paper"         # paper | live
+  log_level: "INFO"
+  git_sha: ""                  # populated at runtime
+
+portfolio:
+  initial_capital: 10000.0
+  currency: "USD"
+  max_positions: 30
+  min_positions: 10
+  max_position_size: 0.10
+  min_position_size: 0.005
+  max_sector_exposure: 0.30
+  max_cash: 0.20
+  min_cash: 0.02
+  rebalance_frequency: "weekly"     # daily | weekly | monthly
+  rebalance_day: "friday"
+  max_turnover_per_cycle: 0.30
+
+risk:
+  daily_loss_limit: -0.02
+  drawdown_halt_threshold: -0.20
+  var_limit_99: 0.03
+  max_position_size_hard: 0.15
+  max_sector_hard: 0.35
+  circuit_breaker_api_errors: 5
+  var_window_days: 252
+  correlation_spike_threshold: 0.95
+  max_order_size_usd: 2000.0
+  daily_order_limit: 50
+
+execution:
+  paper_trading_only: true
+  require_human_approval: true     # Phase 1: all trades need approval
+  default_order_type: "limit"      # limit | market
+  limit_order_tolerance_bps: 5     # accept fill within 5bps of mid
+  large_order_threshold_usd: 10000
+  vwap_threshold_usd: 50000
+  slippage_model: "sqrt_market_impact"
+  commission_per_share: 0.0        # Alpaca: 0 commission
+  fill_timeout_minutes: 30
+
+data:
+  primary_provider: "alpaca"
+  fallback_providers:
+    - "yfinance"
+    - "finnhub"
+  cache_dir: ".cache/apex"
+  ohlcv_cache_ttl_hours: 24
+  fundamentals_cache_ttl_days: 7
+  news_cache_ttl_minutes: 15
+  macro_cache_ttl_hours: 1
+  stale_data_alert_hours: 2
+
+universe:
+  type: "sp500_top100"             # sp500_top100 | sp500 | nasdaq100 | custom
+  min_price: 5.0
+  min_adv_usd: 1000000.0           # $1M minimum ADV
+  max_tickers: 100
+  update_frequency: "weekly"
+
+scoring:
+  regime_aware: true
+  confidence_floor: 0.5
+  min_data_quality: 0.7
+  default_weights:
+    valuation: 0.15
+    growth: 0.15
+    quality: 0.15
+    momentum: 0.15
+    profitability: 0.10
+    sentiment: 0.10
+    macro_fit: 0.10
+    technical: 0.05
+    capital_efficiency: 0.05
+
+optimization:
+  method: "black_litterman"        # black_litterman | risk_parity | kelly | equal_weight
+  fallback_method: "risk_parity"
+  target_volatility: 0.10          # 10% annualized portfolio volatility
+  covariance_window: 252
+  covariance_shrinkage: true
+
+ai_models:
+  primary: "claude-sonnet-4-6"
+  fallback: "llama3"
+  embedding_model: "voyage-large-2-instruct"
+  cost_limit_daily_usd: 5.0
+  max_tokens_per_call: 4000
+  temperature: 0.1
+
+backtest:
+  default_start: "2019-01-01"
+  default_end: "2024-12-31"
+  initial_capital: 100000.0
+  benchmark: "SPY"
+  walk_forward_periods: 4
+
+notifications:
+  enabled: true
+  channels:
+    - "telegram"
+  trade_notifications: true
+  daily_summary: true
+  risk_alerts: true
+  summary_time: "16:30"            # 4:30 PM ET after market close

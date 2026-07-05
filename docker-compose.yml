@@ -1,0 +1,87 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: apex_postgres
+    environment:
+      POSTGRES_DB: apex
+      POSTGRES_USER: apex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-apex_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - apex_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U apex"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: apex_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - apex_redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  apex-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: apex_api
+    environment:
+      - DATABASE_URL=postgresql://apex:${POSTGRES_PASSWORD:-apex_dev_password}@postgres:5432/apex
+      - REDIS_URL=redis://redis:6379
+      - PAPER_TRADING_ONLY=true
+      - LIVE_TRADING_ENABLED=false
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - apex_cache:/app/.cache
+    restart: unless-stopped
+    command: uvicorn apex.api.main:app --host 0.0.0.0 --port 8000 --reload
+
+  apex-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: apex_worker
+    environment:
+      - DATABASE_URL=postgresql://apex:${POSTGRES_PASSWORD:-apex_dev_password}@postgres:5432/apex
+      - REDIS_URL=redis://redis:6379
+      - PAPER_TRADING_ONLY=true
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - apex_cache:/app/.cache
+    restart: unless-stopped
+    command: python -m apex.scripts.run_apex
+
+volumes:
+  apex_postgres_data:
+  apex_redis_data:
+  apex_cache:
