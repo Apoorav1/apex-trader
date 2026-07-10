@@ -111,7 +111,18 @@ class ExplanationAgent(BaseAgent):
 
         try:
             response = await self._call_llm(user_prompt)
-            data = json.loads(response)
+            # Strip markdown code fences if Claude wraps JSON in ```json ... ```
+            cleaned = response.strip()
+            if cleaned.startswith("```"):
+                lines = cleaned.splitlines()
+                # Drop opening fence (```json or ```) and closing fence (```)
+                inner = []
+                for line in lines[1:]:
+                    if line.strip() == "```":
+                        break
+                    inner.append(line)
+                cleaned = "\n".join(inner).strip()
+            data = json.loads(cleaned)
         except Exception as exc:
             log.warning(
                 "explanation_agent.llm_failed",

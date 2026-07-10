@@ -39,6 +39,7 @@ log = structlog.get_logger(__name__)
 NODE_MARKET_DATA = "market_data"
 NODE_RESEARCH = "research"
 NODE_SCORING = "scoring"
+NODE_PERSONA = "persona_layer"
 NODE_PORTFOLIO = "portfolio"
 NODE_RISK = "risk"
 NODE_TRADING = "trading"
@@ -93,6 +94,7 @@ class APEXOrchestrator:
         trading_agent: Any,
         explanation_agent: Any,
         learning_agent: Any,
+        persona_agent: Any | None = None,
         config: SystemConfig | None = None,
         bus: EventBus | None = None,
     ) -> None:
@@ -106,6 +108,7 @@ class APEXOrchestrator:
             NODE_EXPLANATION: explanation_agent,
             NODE_LEARNING: learning_agent,
         }
+        self._persona_agent = persona_agent  # optional; None = skip persona layer
         self.config = config or get_config()
         self.bus = bus or get_bus()
         self._graph: CompiledStateGraph | None = None
@@ -123,6 +126,15 @@ class APEXOrchestrator:
 
         async def run_scoring(state: AgentState) -> AgentState:
             return await self.agents[NODE_SCORING].run(state)
+
+        async def run_persona(state: AgentState) -> AgentState:
+            if self._persona_agent is None:
+                return state
+            try:
+                return await self._persona_agent.run(state)
+            except Exception as exc:  # never let persona failures kill the cycle
+                log.warning("orchestrator.persona_error", error=str(exc))
+                return state
 
         async def run_portfolio(state: AgentState) -> AgentState:
             return await self.agents[NODE_PORTFOLIO].run(state)
@@ -161,6 +173,7 @@ class APEXOrchestrator:
         builder.add_node(NODE_MARKET_DATA, run_market_data)
         builder.add_node(NODE_RESEARCH, run_research)
         builder.add_node(NODE_SCORING, run_scoring)
+        builder.add_node(NODE_PERSONA, run_persona)
         builder.add_node(NODE_PORTFOLIO, run_portfolio)
         builder.add_node(NODE_RISK, run_risk)
         builder.add_node(NODE_TRADING, run_trading)
@@ -181,9 +194,10 @@ class APEXOrchestrator:
             },
         )
 
-        # Linear edges: research → scoring → portfolio
+        # Linear edges: research → scoring → persona → portfolio
         builder.add_edge(NODE_RESEARCH, NODE_SCORING)
-        builder.add_edge(NODE_SCORING, NODE_PORTFOLIO)
+        builder.add_edge(NODE_SCORING, NODE_PERSONA)
+        builder.add_edge(NODE_PERSONA, NODE_PORTFOLIO)
 
         # Conditional edge after risk check
         builder.add_conditional_edges(

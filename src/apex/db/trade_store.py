@@ -32,18 +32,20 @@ class TradeStore:
         """Persist a proposed order immediately (before approval/rejection)."""
         async with get_session() as session:
             trade = Trade(
-                id=order.id,
+                id=str(order.id),          # UUID → String(36) for SQLite
                 ticker=order.ticker,
                 action=order.side.value,
+                side=order.side.value,     # required not-null column
                 shares=order.shares,
                 order_type=order.order_type.value,
                 limit_price=order.limit_price,
                 status=order.status.value,
+                submitted_at=datetime.utcnow(),  # required not-null column
                 submitted_price=order.limit_price,
-                approved_by=order.approved_by,
+                approved_by=order.approved_by or "pending",
                 composite_score_at_trade=order.composite_score,
                 risk_check_passed=True,
-                metadata_=order.metadata,
+                metadata_=order.metadata or {},
             )
             session.add(trade)
         log.info("trade_store.proposed", ticker=order.ticker, side=order.side.value, order_id=str(order.id))
@@ -60,7 +62,7 @@ class TradeStore:
         async with get_session() as session:
             stmt = (
                 update(Trade)
-                .where(Trade.id == order_id)
+                .where(Trade.id == str(order_id))  # UUID → str for SQLite
                 .values(
                     status=status.value,
                     fill_price=fill_price,
@@ -76,8 +78,8 @@ class TradeStore:
         """Persist a trade explanation."""
         async with get_session() as session:
             record = TradeExplanationModel(
-                id=explanation.id,
-                trade_id=explanation.trade_id,
+                id=str(explanation.id),          # UUID → String(36) for SQLite
+                trade_id=str(explanation.trade_id) if explanation.trade_id else None,
                 ticker=explanation.ticker,
                 why_now=explanation.why_now,
                 bull_case=explanation.bull_case,

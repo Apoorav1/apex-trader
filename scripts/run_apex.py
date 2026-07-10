@@ -129,6 +129,15 @@ async def build_system() -> object:
     explanation = ExplanationAgent(config=config)
     learning = LearningAgent(config=config)
 
+    # Persona layer — optional, gracefully skipped if import fails
+    persona = None
+    try:
+        from apex.agents.personas import PersonaLayerAgent
+        persona = PersonaLayerAgent(config=config)
+        log.info("persona_layer.enabled", personas=5)
+    except Exception as exc:
+        log.warning("persona_layer.disabled", reason=str(exc))
+
     orchestrator = APEXOrchestrator(
         market_data_agent=market_data,
         research_agent=research,
@@ -138,6 +147,7 @@ async def build_system() -> object:
         trading_agent=trading,
         explanation_agent=explanation,
         learning_agent=learning,
+        persona_agent=persona,
         config=config,
     )
 

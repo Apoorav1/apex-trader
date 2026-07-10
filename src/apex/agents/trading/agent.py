@@ -34,6 +34,7 @@ from apex.core.events import (
 from apex.core.types import (
     AccountInfo,
     Fill,
+    MarketDataSnapshot,
     Order,
     OrderSide,
     OrderStatus,
@@ -130,7 +131,7 @@ class TradingAgent(BaseAgent):
             nav = account.nav
 
             # 3. Compute orders
-            orders = self._compute_orders(target, current_weights, account, nav)
+            orders = self._compute_orders(target, current_weights, account, nav, state.market_snapshot)
 
             if not orders:
                 log.info("trading_agent.no_orders_needed", nav=nav)
@@ -296,6 +297,7 @@ class TradingAgent(BaseAgent):
         current_weights: dict[str, float],
         account: AccountInfo,
         nav: float,
+        market_snapshot: MarketDataSnapshot | None = None,
     ) -> list[Order]:
         """
         Compute the minimal set of orders to move from current to target weights.
@@ -309,6 +311,12 @@ class TradingAgent(BaseAgent):
         price_map: dict[str, float] = {
             p.ticker: p.current_price for p in account.positions
         }
+
+        # Supplement with latest close prices from market snapshot (needed for new buys)
+        if market_snapshot is not None:
+            for ticker, ohlcv_df in market_snapshot.ohlcv.items():
+                if ticker not in price_map and not ohlcv_df.empty and "close" in ohlcv_df.columns:
+                    price_map[ticker] = float(ohlcv_df["close"].iloc[-1])
 
         orders: list[Order] = []
 

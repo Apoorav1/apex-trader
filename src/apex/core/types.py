@@ -262,6 +262,39 @@ class CompositeScore:
 
 
 # ---------------------------------------------------------------------------
+# Persona Signal Types
+# ---------------------------------------------------------------------------
+
+class PersonaSignal(str, Enum):
+    BULLISH  = "bullish"
+    BEARISH  = "bearish"
+    NEUTRAL  = "neutral"
+
+
+@dataclass(frozen=True)
+class PersonaView:
+    """Signal from one investor persona for one ticker."""
+    persona:    str           # e.g. "warren_buffett"
+    signal:     PersonaSignal
+    confidence: float         # 0.0–1.0
+    reasoning:  str
+    key_factors: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class PersonaConsensus:
+    """Aggregated persona views for one ticker."""
+    ticker:   str
+    as_of:    datetime
+    views:    list[PersonaView] = field(default_factory=list)
+    bull_count:   int = 0
+    bear_count:   int = 0
+    neutral_count: int = 0
+    weighted_signal: float = 0.0   # +1 bull → -1 bear, confidence-weighted
+    consensus:    PersonaSignal = PersonaSignal.NEUTRAL
+
+
+# ---------------------------------------------------------------------------
 # Portfolio Types
 # ---------------------------------------------------------------------------
 

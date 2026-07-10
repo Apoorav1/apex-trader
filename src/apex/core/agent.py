@@ -64,6 +64,9 @@ class AgentState:
     executed_orders: list[Any] = field(default_factory=list)
     pending_approval: list[Any] = field(default_factory=list)
 
+    # Persona layer signals (populated by PersonaLayerAgent)
+    persona_signals: dict[str, Any] = field(default_factory=dict)  # ticker → PersonaConsensus
+
     # Cycle metadata
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)

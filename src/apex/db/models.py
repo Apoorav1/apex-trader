@@ -88,7 +88,7 @@ class UniverseSnapshot(Base):
 
     __tablename__ = "universe_snapshots"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     snapshot_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     tickers: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     universe_type: Mapped[str] = mapped_column(
@@ -117,7 +117,7 @@ class PortfolioSnapshot(Base):
 
     __tablename__ = "portfolio_snapshots"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     snapshot_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
@@ -398,7 +398,7 @@ class CompositeScoreRecord(Base):
         UniqueConstraint("ticker", "score_date", name="uq_composite_score_ticker_date"),
     )
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ticker: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     score_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -442,7 +442,7 @@ class RiskSnapshot(Base):
 
     __tablename__ = "risk_snapshots"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     snapshot_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
@@ -511,7 +511,7 @@ class DailyPerformance(Base):
     __tablename__ = "daily_performance"
     __table_args__ = (UniqueConstraint("date", name="uq_daily_performance_date"),)
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
 
     # NAV & returns
@@ -558,7 +558,7 @@ class AuditLog(Base):
 
     __tablename__ = "audit_log"
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     event_time: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), default=_utcnow,
         index=True,

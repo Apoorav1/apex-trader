@@ -85,10 +85,15 @@ async def test_trading_agent_autonomous_mode(config: SystemConfig, mock_broker: 
     from apex.core.types import MarketDataSnapshot
     import pandas as pd
     from datetime import datetime
+    price_data = {"AAPL": 175.0, "MSFT": 380.0, "NVDA": 480.0, "GOOGL": 140.0, "AMZN": 185.0}
+    ohlcv = {
+        t: pd.DataFrame({"open": [p], "high": [p], "low": [p], "close": [p], "volume": [1_000_000]})
+        for t, p in price_data.items()
+    }
     state.market_snapshot = MarketDataSnapshot(
         as_of=datetime.utcnow(),
         universe=UNIVERSE,
-        ohlcv={},
+        ohlcv=ohlcv,
         fundamentals={},
         macro=None,
         news={},
@@ -118,12 +123,18 @@ async def test_trading_agent_human_approval_mode(config: SystemConfig, mock_brok
         weights={"AAPL": 0.40, "MSFT": 0.40},
         method="equal_weight",
     )
+    import pandas as pd
     from apex.core.types import MarketDataSnapshot
     from datetime import datetime
+    price_data = {"AAPL": 175.0, "MSFT": 380.0}
+    ohlcv = {
+        t: pd.DataFrame({"open": [p], "high": [p], "low": [p], "close": [p], "volume": [1_000_000]})
+        for t, p in price_data.items()
+    }
     state.market_snapshot = MarketDataSnapshot(
         as_of=datetime.utcnow(),
         universe=["AAPL", "MSFT"],
-        ohlcv={},
+        ohlcv=ohlcv,
         fundamentals={},
         macro=None,
         news={},
@@ -176,12 +187,16 @@ async def test_approve_order_flow(config: SystemConfig, mock_broker: MockBroker)
         weights={"AAPL": 0.30},
         method="equal_weight",
     )
+    import pandas as pd
     from apex.core.types import MarketDataSnapshot
     from datetime import datetime
+    ohlcv = {
+        "AAPL": pd.DataFrame({"open": [175.0], "high": [175.0], "low": [175.0], "close": [175.0], "volume": [1_000_000]})
+    }
     state.market_snapshot = MarketDataSnapshot(
         as_of=datetime.utcnow(),
         universe=["AAPL"],
-        ohlcv={},
+        ohlcv=ohlcv,
         fundamentals={},
         macro=None,
         news={},
