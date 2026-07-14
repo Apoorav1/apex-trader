@@ -319,6 +319,14 @@ class APEXOrchestrator:
             except Exception as exc:
                 log.error("orchestrator.agent_init_failed", agent=name, error=str(exc))
 
+        # Persona agent is stored separately — must be initialized explicitly
+        if self._persona_agent is not None:
+            try:
+                await self._persona_agent.initialize()
+                log.info("orchestrator.agent_initialized", agent="persona_layer")
+            except Exception as exc:
+                log.error("orchestrator.agent_init_failed", agent="persona_layer", error=str(exc))
+
     async def health_check(self) -> dict[str, Any]:
         """Return health status of all agents."""
         health: dict[str, Any] = {}

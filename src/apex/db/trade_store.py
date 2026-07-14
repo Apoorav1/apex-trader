@@ -144,17 +144,37 @@ class TradeStore:
 
         return total, [self._trade_to_dict(r) for r in rows]
 
+    async def set_explanation_id(
+        self,
+        order_id: uuid.UUID,
+        explanation_id: uuid.UUID,
+    ) -> None:
+        """Update Trade.explanation_id FK after explanation is generated."""
+        async with get_session() as session:
+            stmt = (
+                update(Trade)
+                .where(Trade.id == str(order_id))
+                .values(explanation_id=str(explanation_id))
+            )
+            await session.execute(stmt)
+        log.info(
+            "trade_store.explanation_id_set",
+            order_id=str(order_id),
+            explanation_id=str(explanation_id),
+        )
+
     async def get_trade_with_explanation(self, trade_id: str) -> dict[str, Any] | None:
         """Single trade + its explanation."""
         async with get_session() as session:
-            stmt = select(Trade).where(Trade.id == uuid.UUID(trade_id))
+            # Use str comparison — Trade.id is String(36) in SQLite
+            stmt = select(Trade).where(Trade.id == trade_id)
             result = await session.execute(stmt)
             trade = result.scalar_one_or_none()
             if trade is None:
                 return None
 
             exp_stmt = select(TradeExplanationModel).where(
-                TradeExplanationModel.trade_id == uuid.UUID(trade_id)
+                TradeExplanationModel.trade_id == trade_id
             )
             exp_result = await session.execute(exp_stmt)
             explanation = exp_result.scalar_one_or_none()

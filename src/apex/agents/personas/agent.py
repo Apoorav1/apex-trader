@@ -57,6 +57,11 @@ class PersonaLayerAgent(BaseAgent):
 
     _personas: list[BasePersona]
 
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        # Pre-initialize so run() is safe even if initialize() was skipped
+        self._personas = []
+
     async def setup(self) -> None:
         """Initialize all 5 persona instances."""
         self._personas = [
@@ -103,6 +108,12 @@ class PersonaLayerAgent(BaseAgent):
             scored_tickers = [t for t in tickers if t in scores]
             if not scored_tickers:
                 state.add_warning(self.name, "No scored tickers found — skipping persona layer.")
+                self._end_run(start, state.correlation_id)
+                return state
+
+            if not self._personas:
+                state.add_error(self.name, "Persona layer not initialized — call initialize() before run(). Skipping.")
+                log.error("persona_layer.not_initialized")
                 self._end_run(start, state.correlation_id)
                 return state
 

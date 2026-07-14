@@ -22,6 +22,7 @@ import structlog
 from apex.core.agent import AgentState, BaseAgent
 from apex.core.events import ExplanationGeneratedEvent, TradeExecutedEvent
 from apex.core.types import CompositeScore, InvestmentThesis, Order, TradeExplanation
+from apex.db.store import get_trade_store
 
 log = structlog.get_logger(__name__)
 
@@ -61,6 +62,8 @@ class ExplanationAgent(BaseAgent):
                 state.executed_orders + state.pending_approval
             )
 
+            trade_store = get_trade_store()
+
             for order in orders_needing_explanation:
                 if order.id not in self._explanations:
                     score = state.scores.get(order.ticker)
@@ -73,6 +76,30 @@ class ExplanationAgent(BaseAgent):
                     if explanation:
                         self._explanations[order.id] = explanation
                         order.explanation_id = explanation.id
+
+                        # Persist explanation to DB
+                        try:
+                            await trade_store.save_explanation(explanation)
+                        except Exception as exc:
+                            log.warning(
+                                "explanation_agent.db_save_failed",
+                                ticker=order.ticker,
+                                error=str(exc),
+                            )
+
+                        # Update Trade row with explanation FK
+                        try:
+                            await trade_store.set_explanation_id(
+                                order_id=order.id,
+                                explanation_id=explanation.id,
+                            )
+                        except Exception as exc:
+                            log.warning(
+                                "explanation_agent.fk_update_failed",
+                                ticker=order.ticker,
+                                error=str(exc),
+                            )
+
                         await self.bus.publish(
                             ExplanationGeneratedEvent(
                                 source_agent=self.name,
@@ -98,6 +125,19 @@ class ExplanationAgent(BaseAgent):
             )
             if explanation:
                 self._explanations[event.order.id] = explanation
+                event.order.explanation_id = explanation.id
+
+                # Persist to DB
+                trade_store = get_trade_store()
+                try:
+                    await trade_store.save_explanation(explanation)
+                    await trade_store.set_explanation_id(
+                        order_id=event.order.id,
+                        explanation_id=explanation.id,
+                    )
+                except Exception as exc:
+                    log.warning("explanation_agent.db_save_failed_event", error=str(exc))
+
                 await self._notify_telegram(explanation)
 
     async def _generate_explanation(
