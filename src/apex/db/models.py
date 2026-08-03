@@ -271,6 +271,9 @@ class Trade(Base):
     # Broker
     broker_order_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
+    # Bug 4 fix: capture rejection/error reason so failures are auditable
+    rejection_reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
     # Score context
     composite_score_at_trade: Mapped[Decimal | None] = mapped_column(
         Numeric(6, 2), nullable=True

@@ -28,6 +28,7 @@ from apex.core.bus import EventBus, get_bus
 from apex.core.config import SystemConfig, get_config
 from apex.core.events import CycleCompleteEvent, CycleStartEvent, SystemHaltEvent
 from apex.core.types import RiskDecision
+from apex.db.store import get_trade_store
 
 log = structlog.get_logger(__name__)
 
@@ -263,6 +264,18 @@ class APEXOrchestrator:
             )
         )
 
+        # Bug 1 fix: poll for fills on any open submitted orders BEFORE running the cycle.
+        # This ensures position state is fresh before we compute new target weights.
+        if not dry_run:
+            trading_agent = self.agents.get(NODE_TRADING)
+            if trading_agent is not None and hasattr(trading_agent, "poll_open_fills"):
+                try:
+                    fills = await trading_agent.poll_open_fills()
+                    if fills:
+                        log.info("orchestrator.pre_cycle_fills", fills_found=fills)
+                except Exception as exc:
+                    log.warning("orchestrator.fill_poll_failed", error=str(exc))
+
         # Run the graph
         try:
             if self._graph is None:
@@ -308,7 +321,93 @@ class APEXOrchestrator:
             errors=len(final_state.errors),
         )
 
+        # Bug 3 fix: alert on pending approvals after each cycle (best-effort)
+        if not dry_run and n_pending > 0:
+            try:
+                from apex.utils.telegram import send_pending_approval_alert
+                from apex.db.store import get_trade_store
+                trade_store = get_trade_store()
+                pending = await trade_store.get_pending_orders()
+                await send_pending_approval_alert(
+                    orders=pending,
+                    expiring_soon=0,
+                )
+            except Exception as exc:
+                log.warning("orchestrator.approval_alert_failed", error=str(exc))
+
         return final_state
+
+    async def run_daily_summary(self) -> None:
+        """
+        Bug 3 fix: send end-of-day summary and expire stale pending approvals.
+        Called at 4:30 PM ET by the APEX daily cron.
+        """
+        from apex.utils.telegram import send_daily_summary
+        from apex.db.store import get_trade_store, get_position_store, get_nav_tracker
+        from apex.db.engine import get_session
+        from apex.db.models import Trade
+        from sqlalchemy import select, func
+
+        try:
+            # 1. Expire yesterday's un-approved orders
+            trade_store = get_trade_store()
+            expired = await trade_store.expire_stale_pending_approvals(max_age_hours=20.0)
+            if expired:
+                log.info("orchestrator.expired_orders", count=len(expired))
+
+            # 2. Gather portfolio snapshot for summary
+            pos_store = get_position_store()
+            snapshot = await pos_store.get_latest()
+            nav = snapshot.nav if snapshot else 0.0
+            cash = snapshot.cash if snapshot else 0.0
+            n_positions = len(snapshot.positions) if snapshot else 0
+
+            # 3. Daily return from DB
+            from apex.db.engine import get_session
+            from apex.db.models import DailyPerformance
+            daily_return_pct = 0.0
+            regime = "unknown"
+            fills_today = 0
+            try:
+                async with get_session() as session:
+                    from datetime import date
+                    today = date.today().isoformat()
+                    stmt = select(DailyPerformance).where(DailyPerformance.date == today)
+                    result = await session.execute(stmt)
+                    row = result.scalar_one_or_none()
+                    if row:
+                        daily_return_pct = float(row.daily_return or 0) * 100
+                        regime = row.regime or "unknown"
+                        fills_today = row.trade_count or 0
+            except Exception:
+                pass
+
+            # 4. Pending approvals count
+            pending_count = await trade_store.get_pending_approval_count()
+
+            # 5. Top movers from positions
+            top_movers = []
+            if snapshot and snapshot.positions:
+                movers = [
+                    {"ticker": p.ticker, "pnl": p.unrealized_pnl}
+                    for p in snapshot.positions
+                ]
+                top_movers = sorted(movers, key=lambda x: abs(x["pnl"]), reverse=True)[:5]
+
+            # 6. Send
+            await send_daily_summary(
+                nav=nav,
+                daily_return_pct=daily_return_pct,
+                n_positions=n_positions,
+                cash=cash,
+                pending_approvals=pending_count,
+                fills_today=fills_today,
+                regime=regime,
+                top_movers=top_movers,
+            )
+
+        except Exception as exc:
+            log.exception("orchestrator.daily_summary_failed", error=str(exc))
 
     async def initialize_all_agents(self) -> None:
         """Initialize all agents (subscribe to events, open connections)."""

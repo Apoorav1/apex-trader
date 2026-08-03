@@ -117,6 +117,22 @@ class PersonaLayerAgent(BaseAgent):
                 self._end_run(start, state.correlation_id)
                 return state
 
+            # Bug 5 fix: cap persona analysis to top N tickers by score.
+            # Running all 105 tickers x 5 personas = 525 API calls per cycle.
+            # We only need persona signals for tickers the portfolio might trade.
+            MAX_PERSONA_TICKERS = 30
+            if len(scored_tickers) > MAX_PERSONA_TICKERS:
+                scored_tickers = sorted(
+                    scored_tickers,
+                    key=lambda t: scores[t].composite_score,
+                    reverse=True,
+                )[:MAX_PERSONA_TICKERS]
+                log.info(
+                    "persona_layer.capped",
+                    original=len(tickers),
+                    capped_to=MAX_PERSONA_TICKERS,
+                )
+
             log.info(
                 "persona_layer.start",
                 total_universe=len(tickers),
@@ -124,7 +140,7 @@ class PersonaLayerAgent(BaseAgent):
                 regime=regime,
             )
 
-            # Process all tickers concurrently
+            # Process top tickers concurrently
             ticker_tasks = [
                 self._analyze_ticker(
                     ticker=ticker,

@@ -98,13 +98,19 @@ class PaperAlpacaAdapter(BrokerAdapter):
         # Safety: enforce max order size
         notional = order.notional_value
         if notional and notional > self._max_order_size_usd:
+            reason = (
+                f"Order size ${notional:,.0f} exceeds max "
+                f"${self._max_order_size_usd:,.0f} per order"
+            )
             log.warning(
                 "alpaca_paper.order_too_large",
                 ticker=order.ticker,
                 notional=notional,
                 max_allowed=self._max_order_size_usd,
+                reason=reason,
             )
             order.status = OrderStatus.REJECTED
+            order.metadata["rejection_reason"] = reason
             return order
 
         try:
@@ -154,9 +160,11 @@ class PaperAlpacaAdapter(BrokerAdapter):
             )
 
         except Exception as exc:
-            log.error("alpaca_paper.submit_error", error=str(exc), ticker=order.ticker)
+            reason = str(exc)
+            log.error("alpaca_paper.submit_error", error=reason, ticker=order.ticker)
             order.status = OrderStatus.ERROR
-            order.metadata["error"] = str(exc)
+            order.metadata["error"] = reason
+            order.metadata["rejection_reason"] = reason
 
         return order
 

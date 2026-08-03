@@ -57,6 +57,8 @@ class PositionStore:
                 snapshot_time=datetime.utcnow(),
                 nav=nav,
                 cash=cash,
+                buying_power=max(cash, 0.0),  # buying power ≥ 0
+                position_count=len(positions),  # Bug 10 fix: was always 0
                 positions=positions_data,
                 metadata_={"source": "position_store"},
             )
@@ -128,3 +130,19 @@ class PositionStore:
         """Get a single position by ticker from the latest snapshot."""
         positions, _, _ = await self.get_latest_positions()
         return next((p for p in positions if p.ticker == ticker), None)
+
+    async def get_latest(self) -> "AccountInfo | None":
+        """
+        Return the latest portfolio state as an AccountInfo object.
+        Used by run_daily_summary for Telegram reporting.
+        """
+        from apex.core.types import AccountInfo
+        positions, cash, nav = await self.get_latest_positions()
+        if nav == 0.0 and not positions:
+            return None
+        return AccountInfo(
+            nav=nav,
+            cash=cash,
+            buying_power=max(cash, 0.0),
+            positions=positions,
+        )

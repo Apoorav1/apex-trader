@@ -33,7 +33,8 @@ log = structlog.get_logger(__name__)
 # Market hours (Eastern Time)
 MARKET_OPEN = time(9, 35)    # 5 min after open
 MARKET_CLOSE = time(15, 45)  # 15 min before close
-DAILY_CYCLE_TIME = time(9, 40)  # Main daily run
+DAILY_CYCLE_TIME = time(9, 40)   # Main daily run
+DAILY_SUMMARY_TIME = time(16, 30)  # End-of-day summary + expiry (Bug 3)
 
 _shutdown = asyncio.Event()
 
@@ -193,7 +194,7 @@ async def run_once(dry_run: bool = False) -> None:
     orchestrator = await build_system()
     state = await orchestrator.run_cycle(trigger="manual", dry_run=dry_run)
 
-    # Record NAV after cycle
+    # Record NAV after cycle — Bug 6 fix: fetch SPY return for benchmark
     try:
         from apex.db.store import get_nav_tracker, get_position_store
         account = await orchestrator.agents["trading"].broker.get_account()
@@ -202,10 +203,33 @@ async def run_once(dry_run: bool = False) -> None:
         await pos_store.upsert_positions(
             positions=account.positions, cash=account.cash, nav=account.nav
         )
+
+        # Fetch SPY daily return for alpha computation
+        spy_return = None
+        try:
+            import yfinance as yf
+            from datetime import date, timedelta
+            yesterday = (date.today() - timedelta(days=1)).isoformat()
+            spy = yf.download("SPY", start=yesterday, end=date.today().isoformat(),
+                              progress=False, auto_adjust=True)
+            if not spy.empty and len(spy) >= 1:
+                closes = spy["Close"].dropna().values
+                if len(closes) >= 2:
+                    spy_return = float((closes[-1] - closes[-2]) / closes[-2])
+                elif len(closes) == 1:
+                    # Only today's bar — use weekly change as proxy
+                    spy_return = None
+        except Exception as spy_exc:
+            log.debug("apex.spy_fetch_failed", error=str(spy_exc))
+
         await nav_tracker.record(
-            nav=account.nav, cash=account.cash, n_positions=len(account.positions)
+            nav=account.nav,
+            cash=account.cash,
+            n_positions=len(account.positions),
+            benchmark_return=spy_return,
+            regime=getattr(state, "regime", None),
         )
-        log.info("apex.nav_recorded", nav=round(account.nav, 2))
+        log.info("apex.nav_recorded", nav=round(account.nav, 2), spy_return=spy_return)
     except Exception as exc:
         log.warning("apex.nav_record_failed", error=str(exc))
 
@@ -248,6 +272,17 @@ async def run_scheduled() -> None:
                 except Exception as exc:
                     log.error("apex.cycle_failed", error=str(exc))
                 run_scheduled._last_run_day = now.date()
+
+        # Bug 3 fix: daily summary + expire stale approvals at 4:30 PM ET
+        if is_weekday and current_time >= DAILY_SUMMARY_TIME:
+            last_summary_day = getattr(run_scheduled, "_last_summary_day", None)
+            if last_summary_day != now.date():
+                log.info("apex.daily_summary_trigger")
+                try:
+                    await orchestrator.run_daily_summary()
+                except Exception as exc:
+                    log.error("apex.daily_summary_failed", error=str(exc))
+                run_scheduled._last_summary_day = now.date()
 
         # Sleep 60 seconds between checks
         try:

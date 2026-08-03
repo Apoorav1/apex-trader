@@ -8,7 +8,7 @@ The pending approval queue is rebuilt from the DB on restart — no lost orders.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import structlog
@@ -57,19 +57,26 @@ class TradeStore:
         fill_price: float | None = None,
         broker_order_id: str | None = None,
         approved_by: str | None = None,
+        rejection_reason: str | None = None,
     ) -> None:
         """Update a trade record after status change (approve, fill, reject)."""
+        # Build values selectively — never overwrite a broker_order_id with None,
+        # and only set fill fields when actually filled (Bug 1 fix)
+        values: dict = {"status": status.value}
+        if broker_order_id is not None:
+            values["broker_order_id"] = broker_order_id
+        if approved_by is not None:
+            values["approved_by"] = approved_by
+        if rejection_reason is not None:  # Bug 4 fix: persist rejection reason
+            values["rejection_reason"] = rejection_reason[:512]
+        if status == OrderStatus.FILLED:
+            values["fill_price"] = fill_price
+            values["filled_at"] = datetime.utcnow()
         async with get_session() as session:
             stmt = (
                 update(Trade)
                 .where(Trade.id == str(order_id))  # UUID → str for SQLite
-                .values(
-                    status=status.value,
-                    fill_price=fill_price,
-                    broker_order_id=broker_order_id,
-                    approved_by=approved_by or "pending",
-                    filled_at=datetime.utcnow() if status == OrderStatus.FILLED else None,
-                )
+                .values(**values)
             )
             await session.execute(stmt)
         log.info("trade_store.status_updated", order_id=str(order_id), status=status.value)
@@ -194,6 +201,49 @@ class TradeStore:
             }
         return data
 
+    async def expire_stale_pending_approvals(self, max_age_hours: float = 20.0) -> list[dict]:
+        """
+        Bug 3 fix: expire pending_approval orders older than max_age_hours.
+        In practice called once per day before market open to clean up
+        yesterday's un-acted-upon approvals.
+
+        Returns list of expired order dicts so caller can log/alert.
+        """
+        cutoff = datetime.utcnow() - timedelta(hours=max_age_hours)
+        async with get_session() as session:
+            stmt = (
+                select(Trade)
+                .where(Trade.status == "pending_approval")
+                .where(Trade.submitted_at < cutoff)
+            )
+            result = await session.execute(stmt)
+            stale_rows = result.scalars().all()
+
+            expired = []
+            for row in stale_rows:
+                exp_stmt = (
+                    update(Trade)
+                    .where(Trade.id == row.id)
+                    .values(status="expired", approved_by="system_expired")
+                )
+                await session.execute(exp_stmt)
+                expired.append(self._trade_to_dict(row))
+
+        if expired:
+            log.info(
+                "trade_store.expired_pending_approvals",
+                count=len(expired),
+                cutoff=cutoff.isoformat(),
+            )
+        return expired
+
+    async def get_pending_approval_count(self) -> int:
+        """Quick count of open pending_approval orders."""
+        async with get_session() as session:
+            stmt = select(Trade).where(Trade.status == "pending_approval")
+            result = await session.execute(stmt)
+            return len(result.scalars().all())
+
     def _trade_to_dict(self, row: Trade) -> dict[str, Any]:
         return {
             "id": str(row.id),
@@ -206,6 +256,7 @@ class TradeStore:
             "status": row.status,
             "broker_order_id": row.broker_order_id,
             "approved_by": row.approved_by,
+            "rejection_reason": getattr(row, "rejection_reason", None),  # Bug 4
             "composite_score": float(row.composite_score_at_trade) if row.composite_score_at_trade else None,
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "filled_at": row.filled_at.isoformat() if row.filled_at else None,
