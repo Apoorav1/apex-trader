@@ -23,7 +23,7 @@ from apex.agents.personas.cathie_wood import CathieWoodPersona
 from apex.agents.personas.michael_burry import MichaelBurryPersona
 from apex.agents.personas.nassim_taleb import NassimTalebPersona
 from apex.agents.personas.stanley_druckenmiller import StanleyDruckenmillerPersona
-from apex.agents.personas.synthesizer import synthesize_persona_signals
+from apex.agents.personas.synthesizer import synthesize_persona_signals_async
 from apex.agents.personas.warren_buffett import WarrenBuffettPersona
 from apex.core.agent import AgentState, BaseAgent
 from apex.core.types import (
@@ -204,7 +204,7 @@ class PersonaLayerAgent(BaseAgent):
             # Filter out any None results (shouldn't happen — personas return neutral on failure)
             valid_views = [v for v in views if v is not None]
 
-            consensus = synthesize_persona_signals(
+            consensus = await synthesize_persona_signals_async(
                 ticker=ticker,
                 views=valid_views,
                 as_of=datetime.utcnow(),

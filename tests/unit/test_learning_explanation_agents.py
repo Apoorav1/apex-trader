@@ -83,8 +83,10 @@ class TestLearningAgent:
         result = agent._propose_weight_adjustments()
         assert isinstance(result, dict)
 
-    def test_estimate_regime_at_date(self, agent):
-        result = agent._estimate_regime_at_date(None)
+    @pytest.mark.asyncio
+    async def test_get_regime_at_date_returns_string(self, agent):
+        """_get_regime_at_date is now async and DB-backed; falls back to 'unknown'."""
+        result = await agent._get_regime_at_date(__import__('datetime').date.today())
         assert isinstance(result, str)
 
 

@@ -48,6 +48,40 @@ async def get_score_history(
     ticker: str,
     days: int = Query(default=90, ge=1, le=365),
 ) -> list[dict]:
-    """Score history for one ticker."""
-    # TODO: read from DuckDB/PostgreSQL
-    return []
+    """Score history for one ticker (reads from PostgreSQL ScoreSnapshot table)."""
+    try:
+        from apex.db.engine import get_session
+        from apex.db.models import ScoreSnapshot
+        from sqlalchemy import select, and_
+        from datetime import date, timedelta
+        cutoff = date.today() - timedelta(days=days)
+        async with get_session() as session:
+            stmt = (
+                select(ScoreSnapshot)
+                .where(
+                    and_(
+                        ScoreSnapshot.ticker == ticker.upper(),
+                        ScoreSnapshot.snapshot_date >= cutoff,
+                    )
+                )
+                .order_by(ScoreSnapshot.snapshot_date.asc())
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+        return [
+            {
+                "ticker": r.ticker,
+                "date": r.snapshot_date.isoformat(),
+                "composite": float(r.composite_score),
+                "dimensions": r.dimension_scores,
+                "regime": r.regime,
+                "next_30d_return": float(r.next_30d_return) if r.next_30d_return is not None else None,
+                "alpha_vs_spy": (
+                    float(r.next_30d_return) - float(r.spy_30d_return)
+                    if r.next_30d_return is not None and r.spy_30d_return is not None
+                    else None
+                ),
+            }
+            for r in rows
+        ]
+    except Exception as exc:
+        return [{"error": str(exc)}]

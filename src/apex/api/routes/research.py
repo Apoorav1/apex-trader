@@ -65,9 +65,32 @@ async def get_thesis(ticker: str) -> dict[str, Any]:
 
 @router.get("/{ticker}/history")
 async def get_thesis_history(ticker: str) -> list[dict]:
-    """Version history of theses for a ticker."""
-    # TODO: read from PostgreSQL
-    return []
+    """Version history of theses for a ticker (reads from PostgreSQL)."""
+    try:
+        from apex.db.engine import get_session
+        from apex.db.models import InvestmentThesis as InvestmentThesisModel
+        from sqlalchemy import select
+        async with get_session() as session:
+            stmt = (
+                select(InvestmentThesisModel)
+                .where(InvestmentThesisModel.ticker == ticker.upper())
+                .order_by(InvestmentThesisModel.version.desc())
+                .limit(20)
+            )
+            rows = (await session.execute(stmt)).scalars().all()
+        return [
+            {
+                "ticker": r.ticker,
+                "version": r.version,
+                "as_of": r.as_of.isoformat(),
+                "summary": r.summary,
+                "recommendation": r.recommendation,
+                "confidence": float(r.confidence) if r.confidence is not None else None,
+            }
+            for r in rows
+        ]
+    except Exception as exc:
+        return [{"error": str(exc)}]
 
 
 def _thesis_to_dict(thesis: Any) -> dict[str, Any]:

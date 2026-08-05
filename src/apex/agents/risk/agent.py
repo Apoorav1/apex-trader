@@ -73,6 +73,9 @@ class RiskAgent(BaseAgent):
     name = "risk_agent"
     description = "Safety gatekeeper: validates target portfolios against risk limits"
 
+    # Cached last result — exposed to the /risk API endpoint
+    last_risk_result: Any | None = None
+
     # ── Hard veto conditions (breach = no trades this cycle) ──────────
     VETO_CONDITIONS: dict[str, float] = {
         "portfolio_var_99_pct": 0.03,      # VaR daily > 3%
@@ -158,6 +161,7 @@ class RiskAgent(BaseAgent):
                     reasons=veto_reasons,
                 )
                 state.risk_result = result
+                self.last_risk_result = result
                 await self._publish_veto(state, result, veto_reasons)
                 return state
 
@@ -192,6 +196,7 @@ class RiskAgent(BaseAgent):
                     reasons=[f"Circuit breaker triggered: {self._circuit_breaker.halt_reason}"],
                 )
                 state.risk_result = result
+                self.last_risk_result = result
                 return state
 
             # ── 5. Compute full risk metrics ──────────────────────────
@@ -213,6 +218,7 @@ class RiskAgent(BaseAgent):
                     metrics=None,
                 )
                 state.risk_result = result
+                self.last_risk_result = result
                 await self._publish_veto(state, result, veto_reasons)
                 return state
 
@@ -333,6 +339,7 @@ class RiskAgent(BaseAgent):
                     metrics=metrics,
                 )
                 state.risk_result = result
+                self.last_risk_result = result
                 await self._publish_veto(state, result, veto_reasons)
                 self.log.warning(
                     "risk_agent.vetoed",
@@ -346,6 +353,7 @@ class RiskAgent(BaseAgent):
                     metrics=metrics,
                 )
                 state.risk_result = result
+                self.last_risk_result = result
                 await self._publish_approval(state, result, target)
                 self.log.info(
                     "risk_agent.approved",
@@ -366,6 +374,7 @@ class RiskAgent(BaseAgent):
                 reasons=[f"Risk agent error — conservative veto: {exc}"],
             )
             state.risk_result = result
+            self.last_risk_result = result
             await self._publish_veto(state, result, result.reasons)
         finally:
             self._end_run(start, state.correlation_id)

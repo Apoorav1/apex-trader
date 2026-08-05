@@ -585,3 +585,156 @@ class AuditLog(Base):
     # Denormalised session / correlation context (optional)
     session_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Model: ScoreSnapshot  (Learning agent — return backfill)
+# ---------------------------------------------------------------------------
+
+class ScoreSnapshot(Base):
+    """
+    Per-ticker score snapshot stored at each cycle, with next_30d_return
+    backfilled once 30 days have passed.
+
+    Replaces the in-memory ``_score_history`` list in LearningAgent so that
+    learning state survives restarts.
+    """
+
+    __tablename__ = "score_snapshots"
+    __table_args__ = (
+        UniqueConstraint("ticker", "snapshot_date", name="uq_score_snapshot_ticker_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    composite_score: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    dimension_scores: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    regime: Mapped[str] = mapped_column(String(64), nullable=False, default="unknown")
+    # Backfilled after 30 days
+    next_30d_return: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    spy_30d_return: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+    return_backfilled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=_utcnow
+    )
+
+
+# ---------------------------------------------------------------------------
+# Model: ClosedTradeLearning  (Learning agent — trade attribution)
+# ---------------------------------------------------------------------------
+
+class ClosedTradeLearning(Base):
+    """
+    Persistent record of each closed trade as seen by the LearningAgent,
+    including dimension scores at entry and computed alpha vs SPY.
+    """
+
+    __tablename__ = "closed_trades_learning"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trade_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True, index=True)
+    ticker: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    exit_date: Mapped[date] = mapped_column(Date, nullable=False)
+    holding_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    realized_pnl: Mapped[Decimal] = mapped_column(Numeric(15, 4), nullable=False)
+    return_pct: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=False)
+    alpha_vs_spy: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=False, default=0)
+    regime_at_entry: Mapped[str] = mapped_column(String(64), nullable=False, default="unknown")
+    composite_score_at_entry: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
+    dimension_scores_at_entry: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    thesis_summary: Mapped[str] = mapped_column(String(2048), nullable=False, default="")
+    exit_reason: Mapped[str] = mapped_column(String(64), nullable=False, default="rebalance")
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=_utcnow
+    )
+
+
+# ---------------------------------------------------------------------------
+# Model: DimensionICRecord  (Learning agent — IC history)
+# ---------------------------------------------------------------------------
+
+class DimensionICRecord(Base):
+    """
+    Weekly IC snapshot for each scoring dimension.
+    Allows tracking IC trend over time (not just latest value).
+    """
+
+    __tablename__ = "dimension_ic_records"
+    __table_args__ = (
+        UniqueConstraint("dimension", "as_of_date", name="uq_dim_ic_dimension_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    dimension: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    as_of_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    information_coefficient: Mapped[Decimal] = mapped_column(Numeric(8, 4), nullable=False)
+    win_rate: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=0.5)
+    avg_return_when_high: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=False, default=0)
+    avg_return_when_low: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=False, default=0)
+    n_observations: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=_utcnow
+    )
+
+
+# ---------------------------------------------------------------------------
+# Model: PersonaPerformance  (Synthesizer — batting average tracking)
+# ---------------------------------------------------------------------------
+
+class PersonaPerformance(Base):
+    """
+    Tracks each persona's prediction accuracy over time.
+    Updated whenever a position is closed and we can attribute the outcome
+    back to the persona's signal at entry.
+    """
+
+    __tablename__ = "persona_performance"
+    __table_args__ = (
+        UniqueConstraint("persona", "as_of_date", name="uq_persona_perf_persona_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    persona: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    as_of_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    total_signals: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    correct_signals: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    batting_average: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=0.5)
+    avg_return_on_bullish: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=True)
+    avg_return_on_bearish: Mapped[Decimal] = mapped_column(Numeric(10, 6), nullable=True)
+    # Synthesizer weight multiplier: starts at 1.0, adjusts monthly based on batting avg
+    weight_multiplier: Mapped[Decimal] = mapped_column(Numeric(6, 4), nullable=False, default=1.0)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=_utcnow
+    )
+
+
+# ---------------------------------------------------------------------------
+# Model: RegimeHistory  (Learning agent — regime attribution)
+# ---------------------------------------------------------------------------
+
+class RegimeHistory(Base):
+    """
+    Daily regime snapshot. Used by LearningAgent to look up what regime
+    was active on any past date for proper trade attribution.
+    """
+
+    __tablename__ = "regime_history"
+    __table_args__ = (
+        UniqueConstraint("snapshot_date", name="uq_regime_history_date"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    snapshot_date: Mapped[date] = mapped_column(Date, nullable=False, unique=True, index=True)
+    regime: Mapped[str] = mapped_column(String(64), nullable=False)
+    vix_close: Mapped[Decimal | None] = mapped_column(Numeric(8, 2), nullable=True)
+    spy_return_1d: Mapped[Decimal | None] = mapped_column(Numeric(10, 6), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), default=_utcnow
+    )
